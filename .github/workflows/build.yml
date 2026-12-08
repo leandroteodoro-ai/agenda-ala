@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Baixar codigo
         uses: actions/checkout@v4
@@ -38,6 +38,3 @@ jobs:
         with:
           name: app-release-apk
           path: "**/*.apk"
-        with:
-          name: app-release-apk
-          path: build/apk/app-release.apk

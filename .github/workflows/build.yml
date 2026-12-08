@@ -25,12 +25,11 @@ jobs:
       - name: Configurar Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.9'
           channel: 'stable'
 
       - name: Compilar APK
         run: |
-          pip install flet --upgrade
+          pip install flet==0.28.3
           flet build apk --project "Agenda da Ala" --org "br.org.ala" --yes --verbose
 
       - name: Salvar APK

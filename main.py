@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 import os
 import tempfile
+import math
 
 # --- CAMINHO SEGURO PARA O BANCO DE DADOS NO ANDROID ---
 DIRETORIO_DADOS = os.getenv("FLET_APP_STORAGE_DATA") or os.path.dirname(os.path.abspath(__file__))
@@ -25,10 +26,18 @@ ORGANIZACOES = {
 }
 
 TEMAS_CARD = {
-    "Azul Institucional": {"bg": (241, 245, 249), "header": (30, 58, 138), "card": (255, 255, 255), "texto": (15, 23, 42)},
-    "Noite Dourada": {"bg": (24, 24, 27), "header": (180, 130, 40), "card": (39, 39, 42), "texto": (244, 244, 245)},
-    "Verde Esmeralda": {"bg": (236, 253, 245), "header": (6, 95, 70), "card": (255, 255, 255), "texto": (6, 78, 59)},
+    "Azul Institucional": {"bg": (241, 245, 249), "header": (30, 58, 138), "accent": (59, 130, 246), "card": (255, 255, 255), "texto": (15, 23, 42)},
+    "Noite Dourada": {"bg": (24, 24, 27), "header": (161, 98, 7), "accent": (234, 179, 8), "card": (39, 39, 42), "texto": (244, 244, 245)},
+    "Verde Esmeralda": {"bg": (236, 253, 245), "header": (6, 95, 70), "accent": (16, 185, 129), "card": (255, 255, 255), "texto": (6, 78, 59)},
+    "Roxo Juventude": {"bg": (245, 243, 255), "header": (88, 28, 135), "accent": (168, 85, 247), "card": (255, 255, 255), "texto": (46, 16, 101)},
 }
+
+ARTE_CAPA_OPCOES = [
+    "Geométrico Moderno",
+    "Silhueta de Capela / Pináculo",
+    "Silhueta de Templo",
+    "Ondas de Luz",
+]
 
 DIAS_SEMANA_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -144,8 +153,48 @@ def buscar_eventos_combinados(dias=30, filtro_org="Todas"):
     lista_final.sort(key=lambda x: (x[0], x[1]))
     return lista_final
 
+# --- DESENHO VETORIAL LEVE PARA O CABEÇALHO DO CARD ---
+def desenhar_ilustracao_header(header_rgba, largura, altura_header, tema, estilo_arte):
+    draw_h = ImageDraw.Draw(header_rgba, "RGBA")
+    cor_luz = tema["accent"] + (65,)
+    cor_brilho = (255, 255, 255, 35)
+
+    if estilo_arte == "Silhueta de Capela / Pináculo":
+        # Desenha silhueta estilizada da capela à direita do cabeçalho
+        cx = largura - 150
+        # Torre principal
+        draw_h.rectangle([cx - 28, 120, cx + 28, altura_header], fill=cor_brilho)
+        # Base da capela
+        draw_h.rectangle([cx - 95, 175, cx + 95, altura_header], fill=cor_luz)
+        # Telhado triangular
+        draw_h.polygon([(cx - 105, 175), (cx, 130), (cx + 105, 175)], fill=cor_brilho)
+        # Pináculo fino até o topo
+        draw_h.polygon([(cx - 18, 120), (cx, 25), (cx + 18, 120)], fill=(255, 255, 255, 55))
+
+    elif estilo_arte == "Silhueta de Templo":
+        cx = largura - 160
+        # Corpo central
+        draw_h.rectangle([cx - 65, 130, cx + 65, altura_header], fill=cor_luz)
+        # 3 Torres estilizadas
+        draw_h.rectangle([cx - 16, 75, cx + 16, 130], fill=cor_brilho)
+        draw_h.polygon([(cx - 16, 75), (cx, 25), (cx + 16, 75)], fill=(255, 255, 255, 60))
+        draw_h.polygon([(cx - 55, 130), (cx - 43, 65), (cx - 31, 130)], fill=cor_brilho)
+        draw_h.polygon([(cx + 31, 130), (cx + 43, 65), (cx + 55, 130)], fill=cor_brilho)
+
+    elif estilo_arte == "Ondas de Luz":
+        pontos = [(0, altura_header)]
+        for x in range(0, largura + 20, 20):
+            y_onda = int(170 + 35 * math.sin(x / 130.0))
+            pontos.append((x, y_onda))
+        pontos.append((largura, altura_header))
+        draw_h.polygon(pontos, fill=cor_brilho)
+
+    else:  # Geométrico Moderno
+        draw_h.ellipse([largura - 260, -80, largura + 60, 240], fill=cor_luz)
+        draw_h.ellipse([largura - 180, 60, largura + 40, 280], fill=cor_brilho)
+
 # --- GERADOR DE CARD VISUAL PARA WHATSAPP ---
-def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, caminho_capa=None):
+def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, estilo_arte, caminho_capa=None):
     eventos = buscar_eventos_combinados(dias, filtro_org)
     tema = TEMAS_CARD[nome_tema]
     
@@ -187,7 +236,9 @@ def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, c
             overlay = Image.new("RGBA", (largura, altura_header), tema["header"] + (195,))
             header_img = Image.alpha_composite(foto, overlay)
         except Exception:
-            pass
+            desenhar_ilustracao_header(header_img, largura, altura_header, tema, estilo_arte)
+    else:
+        desenhar_ilustracao_header(header_img, largura, altura_header, tema, estilo_arte)
 
     img.paste(header_img.convert("RGB"), (0, 0))
     
@@ -255,18 +306,23 @@ def main(page: ft.Page):
     date_picker = ft.DatePicker(on_change=ao_escolher_data)
     page.overlay.append(date_picker)
 
-    # FilePicker (Flet 1.0+)
-    txt_capa_status = ft.Text("Nenhuma foto selecionada", size=12, color=ft.Colors.GREY_600)
+    # FilePicker (Serviço no Flet 1.0+ — NÃO adicionar em page.overlay)
+    txt_capa_status = ft.Text("Usando arte vetorial leve", size=12, color=ft.Colors.GREY_600)
     file_picker = ft.FilePicker()
-    page.overlay.append(file_picker)
 
     async def selecionar_foto_capa(e):
         arquivos = await file_picker.pick_files(allow_multiple=False, file_type=ft.FileType.IMAGE)
         if arquivos:
             caminho_imagem_capa["path"] = arquivos[0].path
-            txt_capa_status.value = f"Capa: {arquivos[0].name}"
+            txt_capa_status.value = f"Foto: {arquivos[0].name}"
             txt_capa_status.color = ft.Colors.GREEN_700
             page.update()
+
+    def limpar_foto_capa(e):
+        caminho_imagem_capa["path"] = None
+        txt_capa_status.value = "Usando arte vetorial leve"
+        txt_capa_status.color = ft.Colors.GREY_600
+        page.update()
 
     # --- ABA 1: LINHA DO TEMPO INTERATIVA ---
     lista_eventos_col = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
@@ -324,7 +380,6 @@ def main(page: ft.Page):
             texto_contagem, cor_contagem = formatar_contagem_dias(data_ev)
             eh_ultimo = (idx == len(eventos) - 1)
 
-            # Coluna esquerda da Linha do Tempo (Data + Nó + Linha Vertical)
             coluna_data = ft.Container(
                 width=58,
                 padding=ft.Padding.only(top=6),
@@ -351,7 +406,6 @@ def main(page: ft.Page):
                 )
             ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=0)
 
-            # Cartão do evento à direita da linha do tempo
             card_evento = ft.Container(
                 expand=True,
                 margin=ft.Margin.only(bottom=12, left=6),
@@ -517,12 +571,17 @@ def main(page: ft.Page):
         bgcolor=ft.Colors.WHITE
     )
     dd_tema_card = ft.Dropdown(
-        label="Tema Visual do Card",
+        label="Paleta de Cores do Card",
         options=[ft.dropdown.Option(t) for t in TEMAS_CARD.keys()],
         value="Azul Institucional",
         bgcolor=ft.Colors.WHITE
     )
-    # Correção Flet 1.0+: src="" obrigatório na inicialização do ft.Image
+    dd_arte_card = ft.Dropdown(
+        label="Ilustração do Topo (Leve)",
+        options=[ft.dropdown.Option(a) for a in ARTE_CAPA_OPCOES],
+        value="Silhueta de Capela / Pináculo",
+        bgcolor=ft.Colors.WHITE
+    )
     img_preview = ft.Image(src="", visible=False, width=360, border_radius=12)
     lbl_feedback_card = ft.Text("", size=13, color=ft.Colors.GREEN_800, weight=ft.FontWeight.BOLD)
 
@@ -547,7 +606,7 @@ def main(page: ft.Page):
     async def executar_geracao_card(dias, titulo_p):
         caminho, evs = gerar_card_dinamico(
             dias, titulo_p, dd_filtro_card.value, dd_tema_card.value,
-            inp_nome_ala.value, caminho_imagem_capa["path"]
+            inp_nome_ala.value, dd_arte_card.value, caminho_imagem_capa["path"]
         )
         
         texto_wpp = f"*{inp_nome_ala.value.upper()} - {titulo_p.upper()}*\n\n"
@@ -572,11 +631,17 @@ def main(page: ft.Page):
             inp_nome_ala,
             dd_filtro_card,
             dd_tema_card,
+            dd_arte_card,
             ft.Row([
                 ft.OutlinedButton(
-                    "Foto de Capa (Opcional)",
+                    "Foto da Galeria (Opcional)",
                     icon=ft.Icons.IMAGE,
                     on_click=selecionar_foto_capa
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.CLEAR,
+                    tooltip="Voltar para arte leve",
+                    on_click=limpar_foto_capa
                 ),
                 txt_capa_status
             ], wrap=True),

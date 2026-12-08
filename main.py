@@ -342,7 +342,7 @@ def main(page: ft.Page):
                     border_radius=8,
                     bgcolor=cor_hex,
                     border=ft.Border.all(3, ft.Colors.WHITE),
-                    shadow=ft.BoxShadow(blur_radius=4, color=ft.Colors.BLACK26)
+                    shadow=ft.BoxShadow(blur_radius=4, color=ft.Colors.BLACK_26)
                 ),
                 ft.Container(
                     width=2.5,
@@ -358,7 +358,7 @@ def main(page: ft.Page):
                 bgcolor=ft.Colors.WHITE,
                 border_radius=14,
                 padding=12,
-                shadow=ft.BoxShadow(blur_radius=8, color=ft.Colors.BLACK12),
+                shadow=ft.BoxShadow(blur_radius=8, color=ft.Colors.BLACK_12),
                 border=ft.Border.only(left=ft.BorderSide(5, cor_hex)),
                 content=ft.Row([
                     ft.Column([

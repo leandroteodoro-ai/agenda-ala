@@ -30,6 +30,8 @@ TEMAS_CARD = {
     "Verde Esmeralda": {"bg": (236, 253, 245), "header": (6, 95, 70), "card": (255, 255, 255), "texto": (6, 78, 59)},
 }
 
+DIAS_SEMANA_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+
 # --- BANCO DE DADOS E RECORRÊNCIAS ---
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -229,11 +231,12 @@ def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, c
     img.save(caminho_saida, format="PNG")
     return caminho_saida, eventos
 
-# --- INTERFACE MOBILE (FLET 1.0+) ---
+# --- INTERFACE MOBILE (FLET 1.0+ COM LINHA DO TEMPO) ---
 def main(page: ft.Page):
     init_db()
     page.title = "Agenda da Ala"
     page.theme_mode = ft.ThemeMode.LIGHT
+    page.bgcolor = "#F1F5F9"
     page.padding = 0
 
     caminho_imagem_capa = {"path": None}
@@ -252,7 +255,7 @@ def main(page: ft.Page):
     date_picker = ft.DatePicker(on_change=ao_escolher_data)
     page.overlay.append(date_picker)
 
-    # FilePicker (Flet 1.0+ usa pick_files assíncrono)
+    # FilePicker (Flet 1.0+)
     txt_capa_status = ft.Text("Nenhuma foto selecionada", size=12, color=ft.Colors.GREY_600)
     file_picker = ft.FilePicker()
     page.overlay.append(file_picker)
@@ -265,12 +268,15 @@ def main(page: ft.Page):
             txt_capa_status.color = ft.Colors.GREEN_700
             page.update()
 
-    # --- ABA 1: AGENDA VISUAL ---
-    lista_eventos_col = ft.Column(spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+    # --- ABA 1: LINHA DO TEMPO INTERATIVA ---
+    lista_eventos_col = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
+    lbl_resumo_timeline = ft.Text("", size=12, color=ft.Colors.BLUE_GREY_600, weight=ft.FontWeight.W_500)
     filtro_lista_org = ft.Dropdown(
         label="Filtrar Organização",
         options=[ft.dropdown.Option("Todas")] + [ft.dropdown.Option(o) for o in ORGANIZACOES.keys()],
         value="Todas",
+        bgcolor=ft.Colors.WHITE,
+        border_radius=12,
         on_select=lambda _: atualizar_lista()
     )
 
@@ -279,58 +285,144 @@ def main(page: ft.Page):
         atualizar_lista()
         mostrar_aviso("Regra recorrente removida." if eh_rec else "Evento removido.")
 
+    def formatar_contagem_dias(data_ev):
+        hoje = datetime.now().date()
+        diff = (data_ev - hoje).days
+        if diff == 0:
+            return "HOJE", "#DC2626"
+        elif diff == 1:
+            return "AMANHÃ", "#D97706"
+        elif diff <= 7:
+            return f"EM {diff} DIAS", "#0284C7"
+        else:
+            return f"EM {diff} DIAS", "#64748B"
+
     def atualizar_lista():
         lista_eventos_col.controls.clear()
-        eventos = buscar_eventos_combinados(45, filtro_lista_org.value)
+        eventos = buscar_eventos_combinados(60, filtro_lista_org.value)
+        lbl_resumo_timeline.value = f"Exibindo {len(eventos)} atividades nos próximos 60 dias"
         
-        for _, hr, ev_id, tit, org, dt, loc, eh_rec in eventos:
+        if not eventos:
+            lista_eventos_col.controls.append(
+                ft.Container(
+                    padding=30,
+                    alignment=ft.Alignment(0, 0),
+                    content=ft.Column([
+                        ft.Icon(ft.Icons.EVENT_BUSY, size=48, color=ft.Colors.GREY_400),
+                        ft.Text("Nenhuma atividade encontrada.", color=ft.Colors.GREY_600, size=15)
+                    ], horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+                )
+            )
+            page.update()
+            return
+
+        for idx, (data_ev, hr, ev_id, tit, org, dt, loc, eh_rec) in enumerate(eventos):
             cor_hex = ORGANIZACOES.get(org, {"cor_hex": "#1E3A8A"})["cor_hex"]
-            tag_rec = " (Recorrente)" if eh_rec else ""
-            
-            card = ft.Container(
+            sigla_org = ORGANIZACOES.get(org, {"sigla": org.upper()})["sigla"]
+            dia_semana = DIAS_SEMANA_PT[data_ev.weekday()]
+            dia_mes = dt[:5]
+            texto_contagem, cor_contagem = formatar_contagem_dias(data_ev)
+            eh_ultimo = (idx == len(eventos) - 1)
+
+            # Coluna esquerda da Linha do Tempo (Data + Nó + Linha Vertical)
+            coluna_data = ft.Container(
+                width=58,
+                padding=ft.Padding.only(top=6),
+                content=ft.Column([
+                    ft.Text(dia_mes, size=14, weight=ft.FontWeight.BOLD, color="#0F172A"),
+                    ft.Text(dia_semana.upper(), size=11, weight=ft.FontWeight.W_600, color="#64748B"),
+                ], spacing=1, horizontal_alignment=ft.CrossAxisAlignment.END)
+            )
+
+            coluna_trilho = ft.Column([
+                ft.Container(
+                    width=16,
+                    height=16,
+                    margin=ft.Margin.only(top=8),
+                    border_radius=8,
+                    bgcolor=cor_hex,
+                    border=ft.Border.all(3, ft.Colors.WHITE),
+                    shadow=ft.BoxShadow(blur_radius=4, color=ft.Colors.BLACK26)
+                ),
+                ft.Container(
+                    width=2.5,
+                    height=95 if not eh_ultimo else 20,
+                    bgcolor="#CBD5E1" if not eh_ultimo else ft.Colors.TRANSPARENT,
+                )
+            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=0)
+
+            # Cartão do evento à direita da linha do tempo
+            card_evento = ft.Container(
+                expand=True,
+                margin=ft.Margin.only(bottom=12, left=6),
                 bgcolor=ft.Colors.WHITE,
-                border_radius=12,
+                border_radius=14,
                 padding=12,
-                shadow=ft.BoxShadow(blur_radius=5, color=ft.Colors.BLACK_12),
-                border=ft.Border.only(left=ft.BorderSide(6, cor_hex)),
+                shadow=ft.BoxShadow(blur_radius=8, color=ft.Colors.BLACK12),
+                border=ft.Border.only(left=ft.BorderSide(5, cor_hex)),
                 content=ft.Row([
                     ft.Column([
-                        ft.Container(
-                            content=ft.Text(org.upper(), size=10, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
-                            bgcolor=cor_hex, padding=ft.Padding.symmetric(horizontal=8, vertical=2), border_radius=6
-                        ),
-                        ft.Text(f"{tit}{tag_rec}", size=15, weight=ft.FontWeight.BOLD),
-                        ft.Text(f"Data: {dt} • Horário: {hr} {f'• Local: {loc}' if loc else ''}", size=12, color=ft.Colors.GREY_700),
-                    ], expand=True, spacing=4),
+                        ft.Row([
+                            ft.Container(
+                                content=ft.Text(sigla_org, size=10, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
+                                bgcolor=cor_hex,
+                                padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                                border_radius=6
+                            ),
+                            ft.Container(
+                                content=ft.Text(texto_contagem, size=9, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
+                                bgcolor=cor_contagem,
+                                padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                                border_radius=6
+                            ),
+                            ft.Icon(ft.Icons.REPEAT, size=14, color="#64748B") if eh_rec else ft.Container()
+                        ], spacing=6),
+                        ft.Text(tit, size=15, weight=ft.FontWeight.BOLD, color="#0F172A"),
+                        ft.Row([
+                            ft.Icon(ft.Icons.ACCESS_TIME, size=14, color="#475569"),
+                            ft.Text(hr, size=12, weight=ft.FontWeight.W_600, color="#334155"),
+                            ft.Icon(ft.Icons.LOCATION_ON, size=14, color="#475569") if loc else ft.Container(),
+                            ft.Text(loc, size=12, color="#475569", expand=True) if loc else ft.Container(),
+                        ], spacing=4)
+                    ], expand=True, spacing=5),
                     ft.IconButton(
                         icon=ft.Icons.DELETE_OUTLINE,
                         icon_color=ft.Colors.RED_400,
+                        icon_size=20,
                         tooltip="Remover",
                         on_click=lambda _, id_del=ev_id, rec=eh_rec: excluir_item(id_del, rec)
                     )
-                ])
+                ], vertical_alignment=ft.CrossAxisAlignment.CENTER)
             )
-            lista_eventos_col.controls.append(card)
+
+            linha_timeline = ft.Row(
+                [coluna_data, coluna_trilho, card_evento],
+                vertical_alignment=ft.CrossAxisAlignment.START,
+                spacing=6
+            )
+            lista_eventos_col.controls.append(linha_timeline)
         page.update()
 
     aba_agenda = ft.Container(
-        padding=16,
+        padding=ft.Padding.only(left=14, right=14, top=12),
         expand=True,
         content=ft.Column([
             filtro_lista_org,
+            lbl_resumo_timeline,
             lista_eventos_col
-        ], expand=True)
+        ], spacing=8, expand=True)
     )
 
     # --- ABA 2: CADASTRAR NOVO / RECORRENTE ---
-    inp_titulo = ft.TextField(label="Título do Evento", prefix_icon=ft.Icons.EVENT)
+    inp_titulo = ft.TextField(label="Título do Evento", prefix_icon=ft.Icons.EVENT, bgcolor=ft.Colors.WHITE)
     inp_org = ft.Dropdown(
         label="Organização / Categoria",
         options=[ft.dropdown.Option(o) for o in ORGANIZACOES.keys()],
-        value="Reunião Sacramental / Ala"
+        value="Reunião Sacramental / Ala",
+        bgcolor=ft.Colors.WHITE
     )
-    inp_hora = ft.TextField(label="Horário", hint_text="Ex: 19:30 ou 10:40 às 11:40", prefix_icon=ft.Icons.ACCESS_TIME)
-    inp_local = ft.TextField(label="Local", hint_text="Ex: Capela / Salão Cultural", prefix_icon=ft.Icons.LOCATION_ON)
+    inp_hora = ft.TextField(label="Horário", hint_text="Ex: 19:30 ou 10:40 às 11:40", prefix_icon=ft.Icons.ACCESS_TIME, bgcolor=ft.Colors.WHITE)
+    inp_local = ft.TextField(label="Local", hint_text="Ex: Capela / Salão Cultural", prefix_icon=ft.Icons.LOCATION_ON, bgcolor=ft.Colors.WHITE)
 
     tipo_evento_radio = ft.RadioGroup(
         value="unico",
@@ -417,18 +509,21 @@ def main(page: ft.Page):
     )
 
     # --- ABA 3: GERAR E COMPARTILHAR CARD ---
-    inp_nome_ala = ft.TextField(label="Nome da Ala / Estaca", value="Ala Curitiba Centro")
+    inp_nome_ala = ft.TextField(label="Nome da Ala / Estaca", value="Ala Curitiba Centro", bgcolor=ft.Colors.WHITE)
     dd_filtro_card = ft.Dropdown(
         label="Incluir eventos de:",
         options=[ft.dropdown.Option("Todas")] + [ft.dropdown.Option(o) for o in ORGANIZACOES.keys()],
-        value="Todas"
+        value="Todas",
+        bgcolor=ft.Colors.WHITE
     )
     dd_tema_card = ft.Dropdown(
         label="Tema Visual do Card",
         options=[ft.dropdown.Option(t) for t in TEMAS_CARD.keys()],
-        value="Azul Institucional"
+        value="Azul Institucional",
+        bgcolor=ft.Colors.WHITE
     )
-    img_preview = ft.Image(visible=False, width=360, border_radius=12)
+    # Correção Flet 1.0+: src="" obrigatório na inicialização do ft.Image
+    img_preview = ft.Image(src="", visible=False, width=360, border_radius=12)
     lbl_feedback_card = ft.Text("", size=13, color=ft.Colors.GREEN_800, weight=ft.FontWeight.BOLD)
 
     async def compartilhar_agora(e):
@@ -463,7 +558,7 @@ def main(page: ft.Page):
         ultimo_card_gerado["texto"] = texto_wpp
         await ft.Clipboard().set(texto_wpp)
         
-        img_preview.src = f"{caminho}?t={datetime.now().timestamp()}"
+        img_preview.src = caminho
         img_preview.visible = True
         btn_compartilhar_nativo.visible = True
         lbl_feedback_card.value = "Card pronto! Toque no botão verde abaixo para enviar."
@@ -497,7 +592,7 @@ def main(page: ft.Page):
         ], spacing=12, scroll=ft.ScrollMode.AUTO)
     )
 
-    # Navegação Inferior Nativa (NavigationBar - 100% compatível com Flet 1.0+)
+    # Navegação Inferior Nativa
     area_conteudo = ft.Container(content=aba_agenda, expand=True)
 
     def mudar_aba(indice):
@@ -512,9 +607,10 @@ def main(page: ft.Page):
 
     nav_bar = ft.NavigationBar(
         selected_index=0,
+        bgcolor=ft.Colors.WHITE,
         on_change=lambda e: mudar_aba(e.control.selected_index),
         destinations=[
-            ft.NavigationBarDestination(icon=ft.Icons.CALENDAR_TODAY, label="Agenda"),
+            ft.NavigationBarDestination(icon=ft.Icons.TIMELINE, label="Linha do Tempo"),
             ft.NavigationBarDestination(icon=ft.Icons.ADD_CIRCLE_OUTLINE, label="Novo"),
             ft.NavigationBarDestination(icon=ft.Icons.SHARE, label="Criar Card"),
         ]
@@ -523,12 +619,20 @@ def main(page: ft.Page):
 
     page.add(
         ft.Container(
-            bgcolor=ft.Colors.BLUE_900,
-            padding=ft.Padding.only(left=20, top=15, bottom=12),
+            bgcolor="#0F172A",
+            padding=ft.Padding.only(left=20, top=18, bottom=14, right=20),
             content=ft.Row([
-                ft.Icon(ft.Icons.EVENT_AVAILABLE, color=ft.Colors.WHITE, size=28),
-                ft.Text("Agenda da Ala", color=ft.Colors.WHITE, size=22, weight=ft.FontWeight.BOLD)
-            ])
+                ft.Container(
+                    bgcolor="#1E3A8A",
+                    padding=8,
+                    border_radius=10,
+                    content=ft.Icon(ft.Icons.EVENT_AVAILABLE, color=ft.Colors.WHITE, size=24)
+                ),
+                ft.Column([
+                    ft.Text("Agenda da Ala", color=ft.Colors.WHITE, size=20, weight=ft.FontWeight.BOLD),
+                    ft.Text("Linha do tempo & cards para WhatsApp", color="#94A3B8", size=12)
+                ], spacing=1)
+            ], spacing=12)
         ),
         area_conteudo
     )

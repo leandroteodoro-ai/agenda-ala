@@ -6,33 +6,34 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Baixar código do repositório
+      - name: Baixar codigo
         uses: actions/checkout@v4
 
-      - name: Configurar Python 3.11
+      - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Configurar Java 17
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Configurar Flutter 3.47.9
+      - name: Configurar Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.9'
           channel: 'stable'
 
-      - name: Compilar APK com Flet
+      - name: Compilar APK
         run: |
           pip install flet --upgrade
           flet build apk --project "Agenda da Ala" --org "br.org.ala" --yes --verbose
 
-      - name: Disponibilizar APK para Download
+      - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk

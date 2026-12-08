@@ -25,6 +25,19 @@ ORGANIZACOES = {
     "Templo e História da Família": {"cor_hex": "#4338CA", "cor_rgb": (67, 56, 202), "sigla": "TEMPLO"},
 }
 
+EMOJIS_ORG = {
+    "Reunião Sacramental / Ala": "🏛️",
+    "Conselho da Ala": "📋",
+    "Sociedade de Socorro": "🌸",
+    "Quórum de Élderes": "🛡️",
+    "Atividade dos Jovens": "🔥",
+    "Seminário": "📖",
+    "Autossuficiência": "🌱",
+    "Reunião Familiar da Ala": "🏡",
+    "Primária": "☀️",
+    "Templo e História da Família": "⛪",
+}
+
 TEMAS_CARD = {
     "Azul Institucional": {"bg": (241, 245, 249), "header": (30, 58, 138), "accent": (59, 130, 246), "card": (255, 255, 255), "texto": (15, 23, 42)},
     "Noite Dourada": {"bg": (24, 24, 27), "header": (161, 98, 7), "accent": (234, 179, 8), "card": (39, 39, 42), "texto": (244, 244, 245)},
@@ -160,22 +173,15 @@ def desenhar_ilustracao_header(header_rgba, largura, altura_header, tema, estilo
     cor_brilho = (255, 255, 255, 35)
 
     if estilo_arte == "Silhueta de Capela / Pináculo":
-        # Desenha silhueta estilizada da capela à direita do cabeçalho
         cx = largura - 150
-        # Torre principal
         draw_h.rectangle([cx - 28, 120, cx + 28, altura_header], fill=cor_brilho)
-        # Base da capela
         draw_h.rectangle([cx - 95, 175, cx + 95, altura_header], fill=cor_luz)
-        # Telhado triangular
         draw_h.polygon([(cx - 105, 175), (cx, 130), (cx + 105, 175)], fill=cor_brilho)
-        # Pináculo fino até o topo
         draw_h.polygon([(cx - 18, 120), (cx, 25), (cx + 18, 120)], fill=(255, 255, 255, 55))
 
     elif estilo_arte == "Silhueta de Templo":
         cx = largura - 160
-        # Corpo central
         draw_h.rectangle([cx - 65, 130, cx + 65, altura_header], fill=cor_luz)
-        # 3 Torres estilizadas
         draw_h.rectangle([cx - 16, 75, cx + 16, 130], fill=cor_brilho)
         draw_h.polygon([(cx - 16, 75), (cx, 25), (cx + 16, 75)], fill=(255, 255, 255, 60))
         draw_h.polygon([(cx - 55, 130), (cx - 43, 65), (cx - 31, 130)], fill=cor_brilho)
@@ -285,7 +291,7 @@ def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, e
 # --- INTERFACE MOBILE (FLET 1.0+ COM LINHA DO TEMPO) ---
 def main(page: ft.Page):
     init_db()
-    page.title = "Agenda da Ala"
+    page.title = "Agenda da Ala Tarumã"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.bgcolor = "#F1F5F9"
     page.padding = 0
@@ -563,7 +569,7 @@ def main(page: ft.Page):
     )
 
     # --- ABA 3: GERAR E COMPARTILHAR CARD ---
-    inp_nome_ala = ft.TextField(label="Nome da Ala / Estaca", value="Ala Curitiba Centro", bgcolor=ft.Colors.WHITE)
+    inp_nome_ala = ft.TextField(label="Nome da Ala / Estaca", value="Ala Tarumã", bgcolor=ft.Colors.WHITE)
     dd_filtro_card = ft.Dropdown(
         label="Incluir eventos de:",
         options=[ft.dropdown.Option("Todas")] + [ft.dropdown.Option(o) for o in ORGANIZACOES.keys()],
@@ -609,9 +615,29 @@ def main(page: ft.Page):
             inp_nome_ala.value, dd_arte_card.value, caminho_imagem_capa["path"]
         )
         
-        texto_wpp = f"*{inp_nome_ala.value.upper()} - {titulo_p.upper()}*\n\n"
-        for _, hr, _, tit, org, dt, loc, _ in evs:
-            texto_wpp += f"• *{dt} ({hr})* - _{org}_\n   *{tit}* {f'({loc})' if loc else ''}\n\n"
+        texto_wpp = (
+            f"⛪ *{inp_nome_ala.value.upper()} — {titulo_p.upper()}* ⛪\n"
+            f"_Confira nossa programação e participe conosco:_\n\n"
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+        )
+        
+        if not evs:
+            texto_wpp += "📭 _Nenhum evento programado para este período._\n\n"
+        else:
+            for data_ev, hr, _, tit, org, dt, loc, _ in evs:
+                dia_sem = DIAS_SEMANA_PT[data_ev.weekday()]
+                icone_org = EMOJIS_ORG.get(org, "📌")
+                texto_wpp += f"🗓️ *{dt} ({dia_sem})* • ⏰ *{hr}*\n"
+                texto_wpp += f"{icone_org} _{org}_\n"
+                texto_wpp += f"✨ *{tit}*\n"
+                if loc:
+                    texto_wpp += f"📍 Local: {loc}\n"
+                texto_wpp += "\n"
+                
+        texto_wpp += (
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"🤝 _Compartilhe nos grupos da ala e convide sua família!_"
+        )
         
         ultimo_card_gerado["path"] = caminho
         ultimo_card_gerado["texto"] = texto_wpp
@@ -620,7 +646,7 @@ def main(page: ft.Page):
         img_preview.src = caminho
         img_preview.visible = True
         btn_compartilhar_nativo.visible = True
-        lbl_feedback_card.value = "Card pronto! Toque no botão verde abaixo para enviar."
+        lbl_feedback_card.value = "Card e texto com emojis prontos! Toque no botão verde abaixo."
         page.update()
 
     aba_card = ft.Container(
@@ -694,7 +720,7 @@ def main(page: ft.Page):
                     content=ft.Icon(ft.Icons.EVENT_AVAILABLE, color=ft.Colors.WHITE, size=24)
                 ),
                 ft.Column([
-                    ft.Text("Agenda da Ala", color=ft.Colors.WHITE, size=20, weight=ft.FontWeight.BOLD),
+                    ft.Text("Agenda da Ala Tarumã", color=ft.Colors.WHITE, size=20, weight=ft.FontWeight.BOLD),
                     ft.Text("Linha do tempo & cards para WhatsApp", color="#94A3B8", size=12)
                 ], spacing=1)
             ], spacing=12)

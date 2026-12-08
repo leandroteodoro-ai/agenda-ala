@@ -6,7 +6,8 @@ import os
 import tempfile
 
 # --- CAMINHO SEGURO PARA O BANCO DE DADOS NO ANDROID ---
-DIRETORIO_DADOS = os.path.expanduser("~")
+DIRETORIO_DADOS = os.getenv("FLET_APP_STORAGE_DATA") or os.path.dirname(os.path.abspath(__file__))
+os.makedirs(DIRETORIO_DADOS, exist_ok=True)
 DB_PATH = os.path.join(DIRETORIO_DADOS, "eventos_ala_v3.db")
 
 # --- CORES E METADADOS DAS ORGANIZAÇÕES ---

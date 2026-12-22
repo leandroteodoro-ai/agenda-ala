@@ -5,38 +5,31 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 import os
 import tempfile
 import math
+import openpyxl
 
 # --- CAMINHO SEGURO PARA O BANCO DE DADOS NO ANDROID ---
 DIRETORIO_DADOS = os.getenv("FLET_APP_STORAGE_DATA") or os.path.dirname(os.path.abspath(__file__))
 os.makedirs(DIRETORIO_DADOS, exist_ok=True)
-DB_PATH = os.path.join(DIRETORIO_DADOS, "eventos_ala_v3.db")
+DB_PATH = os.path.join(DIRETORIO_DADOS, "eventos_ala_v4.db")
 
-# --- CORES E METADADOS DAS ORGANIZAÇÕES ---
-ORGANIZACOES = {
-    "Reunião Sacramental / Ala": {"cor_hex": "#1E3A8A", "cor_rgb": (30, 58, 138), "sigla": "SACRAMENTAL / ALA"},
-    "Conselho da Ala": {"cor_hex": "#334155", "cor_rgb": (51, 65, 85), "sigla": "CONSELHO"},
-    "Sociedade de Socorro": {"cor_hex": "#9D174D", "cor_rgb": (157, 23, 77), "sigla": "SOC. SOCORRO"},
-    "Quórum de Élderes": {"cor_hex": "#0F766E", "cor_rgb": (15, 118, 110), "sigla": "ÉLDERES"},
-    "Atividade dos Jovens": {"cor_hex": "#7E22CE", "cor_rgb": (126, 34, 206), "sigla": "JOVENS"},
-    "Seminário": {"cor_hex": "#0284C7", "cor_rgb": (2, 132, 199), "sigla": "SEMINÁRIO"},
-    "Autossuficiência": {"cor_hex": "#4D7C0F", "cor_rgb": (77, 124, 15), "sigla": "AUTOSSUFICIÊNCIA"},
-    "Reunião Familiar da Ala": {"cor_hex": "#C2410C", "cor_rgb": (194, 65, 12), "sigla": "REUNIÃO FAMILIAR"},
-    "Primária": {"cor_hex": "#D97706", "cor_rgb": (217, 119, 6), "sigla": "PRIMÁRIA"},
-    "Templo e História da Família": {"cor_hex": "#4338CA", "cor_rgb": (67, 56, 202), "sigla": "TEMPLO"},
+PALETA_CORES_DISPONIVEIS = {
+    "Azul Marinho": "#1E3A8A",
+    "Cinza Ardósia": "#334155",
+    "Rosa Escuro": "#9D174D",
+    "Verde Petróleo": "#0F766E",
+    "Roxo": "#7E22CE",
+    "Azul Celeste": "#0284C7",
+    "Verde Oliva": "#4D7C0F",
+    "Laranja Queimado": "#C2410C",
+    "Âmbar": "#D97706",
+    "Índigo": "#4338CA",
+    "Vermelho": "#B91C1C",
+    "Verde Esmeralda": "#047857",
 }
 
-EMOJIS_ORG = {
-    "Reunião Sacramental / Ala": "🏛️",
-    "Conselho da Ala": "📋",
-    "Sociedade de Socorro": "🌸",
-    "Quórum de Élderes": "🛡️",
-    "Atividade dos Jovens": "🔥",
-    "Seminário": "📖",
-    "Autossuficiência": "🌱",
-    "Reunião Familiar da Ala": "🏡",
-    "Primária": "☀️",
-    "Templo e História da Família": "⛪",
-}
+def hex_para_rgb(cor_hex):
+    cor_hex = cor_hex.lstrip("#")
+    return tuple(int(cor_hex[i:i+2], 16) for i in (0, 2, 4))
 
 TEMAS_CARD = {
     "Azul Institucional": {"bg": (241, 245, 249), "header": (30, 58, 138), "accent": (59, 130, 246), "card": (255, 255, 255), "texto": (15, 23, 42)},
@@ -54,11 +47,21 @@ ARTE_CAPA_OPCOES = [
 
 DIAS_SEMANA_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
-# --- BANCO DE DADOS E RECORRÊNCIAS ---
+# --- BANCO DE DADOS (TEMAS DINÂMICOS + EVENTOS + RECORRÊNCIAS) ---
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
-    
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS organizacoes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nome TEXT UNIQUE NOT NULL,
+            sigla TEXT NOT NULL,
+            cor_hex TEXT NOT NULL,
+            emoji TEXT NOT NULL
+        )
+    """)
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS eventos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,7 +72,7 @@ def init_db():
             local TEXT
         )
     """)
-    
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS recorrencias (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -80,7 +83,26 @@ def init_db():
             domingos_mes TEXT NOT NULL
         )
     """)
-    
+
+    cursor.execute("SELECT COUNT(*) FROM organizacoes")
+    if cursor.fetchone()[0] == 0:
+        iniciais = [
+            ("Reunião Sacramental / Ala", "SACRAMENTAL / ALA", "#1E3A8A", "🏛️"),
+            ("Conselho da Ala", "CONSELHO", "#334155", "📋"),
+            ("Sociedade de Socorro", "SOC. SOCORRO", "#9D174D", "🌸"),
+            ("Quórum de Élderes", "ÉLDERES", "#0F766E", "🛡️"),
+            ("Atividade dos Jovens", "JOVENS", "#7E22CE", "🔥"),
+            ("Seminário", "SEMINÁRIO", "#0284C7", "📖"),
+            ("Autossuficiência", "AUTOSSUFICIÊNCIA", "#4D7C0F", "🌱"),
+            ("Reunião Familiar da Ala", "REUNIÃO FAMILIAR", "#C2410C", "🏡"),
+            ("Primária", "PRIMÁRIA", "#D97706", "☀️"),
+            ("Templo e História da Família", "TEMPLO", "#4338CA", "⛪"),
+        ]
+        cursor.executemany(
+            "INSERT OR IGNORE INTO organizacoes (nome, sigla, cor_hex, emoji) VALUES (?, ?, ?, ?)",
+            iniciais
+        )
+
     cursor.execute("SELECT COUNT(*) FROM recorrencias")
     if cursor.fetchone()[0] == 0:
         cursor.executemany(
@@ -90,7 +112,43 @@ def init_db():
                 ("Reunião de Conselho", "Conselho da Ala", "10:40 às 11:40", "Sala do Bispado / Conselho", "2,4,5"),
             ]
         )
-    
+
+    conn.commit()
+    conn.close()
+
+def carregar_organizacoes():
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, nome, sigla, cor_hex, emoji FROM organizacoes ORDER BY nome ASC")
+    rows = cursor.fetchall()
+    conn.close()
+    orgs = {}
+    for org_id, nome, sigla, cor_hex, emoji in rows:
+        orgs[nome] = {
+            "id": org_id,
+            "sigla": sigla,
+            "cor_hex": cor_hex,
+            "cor_rgb": hex_para_rgb(cor_hex),
+            "emoji": emoji,
+        }
+    return orgs
+
+def adicionar_organizacao_db(nome, sigla, cor_hex, emoji):
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    sigla_final = (sigla.strip() or nome.strip()[:16]).upper()
+    emoji_final = emoji.strip() or "📌"
+    cursor.execute(
+        "INSERT OR IGNORE INTO organizacoes (nome, sigla, cor_hex, emoji) VALUES (?, ?, ?, ?)",
+        (nome.strip(), sigla_final, cor_hex, emoji_final)
+    )
+    conn.commit()
+    conn.close()
+
+def deletar_organizacao_db(org_id):
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM organizacoes WHERE id = ?", (org_id,))
     conn.commit()
     conn.close()
 
@@ -124,25 +182,109 @@ def deletar_evento_db(evento_id, eh_recorrente=False):
     conn.commit()
     conn.close()
 
+# --- EXCEL: IMPORTAR, MODELO E EXPORTAR ---
+def importar_planilha_excel(caminho_arquivo):
+    wb = openpyxl.load_workbook(caminho_arquivo, data_only=True)
+    ws = wb.active
+    inseridos = 0
+    erros = 0
+    orgs_existentes = carregar_organizacoes()
+    cores_lista = list(PALETA_CORES_DISPONIVEIS.values())
+
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if not row or not row[0]:
+            continue
+        try:
+            titulo = str(row[0]).strip()
+            org = str(row[1]).strip() if len(row) > 1 and row[1] else "Geral"
+            tipo = str(row[2]).strip().lower() if len(row) > 2 and row[2] else "unico"
+            data_ou_dom = row[3] if len(row) > 3 else ""
+            horario = str(row[4]).strip() if len(row) > 4 and row[4] else "A definir"
+            local = str(row[5]).strip() if len(row) > 5 and row[5] else ""
+
+            if org not in orgs_existentes:
+                cor_auto = cores_lista[len(orgs_existentes) % len(cores_lista)]
+                adicionar_organizacao_db(org, org[:14], cor_auto, "📌")
+                orgs_existentes = carregar_organizacoes()
+
+            if "recorrente" in tipo or "dom" in tipo:
+                dom_str = str(data_ou_dom).replace(" ", "").replace(";", ",")
+                if not dom_str:
+                    dom_str = "1,2,3,4,5"
+                adicionar_recorrencia_db(titulo, org, horario, local, dom_str)
+                inseridos += 1
+            else:
+                if isinstance(data_ou_dom, datetime):
+                    dt_str = data_ou_dom.strftime("%d/%m/%Y")
+                else:
+                    dt_str = str(data_ou_dom).strip()
+                    datetime.strptime(dt_str, "%d/%m/%Y")
+                adicionar_evento_db(titulo, org, dt_str, horario, local)
+                inseridos += 1
+        except Exception:
+            erros += 1
+
+    return inseridos, erros
+
+def gerar_modelo_excel():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Agenda"
+    ws.append(["Titulo", "Organizacao", "Tipo", "Data_ou_Domingos", "Horario", "Local"])
+    ws.append(["Reunião Sacramental", "Reunião Sacramental / Ala", "recorrente", "1,2,3,4,5", "08:30", "Salão Sacramental"])
+    ws.append(["Noite de Talentos", "Atividade dos Jovens", "unico", "28/12/2026", "19:30", "Salão Cultural"])
+    ws.append(["Aula de Finanças", "Autossuficiência", "recorrente", "1,3", "18:00", "Sala 3"])
+    caminho = os.path.join(tempfile.gettempdir(), "modelo_agenda_ala.xlsx")
+    wb.save(caminho)
+    return caminho
+
+def exportar_agenda_excel():
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT titulo, organizacao, data, horario, local FROM eventos ORDER BY data ASC")
+    unicos = cursor.fetchall()
+
+    cursor.execute("SELECT titulo, organizacao, domingos_mes, horario, local FROM recorrencias ORDER BY organizacao ASC")
+    regras = cursor.fetchall()
+    conn.close()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Agenda"
+    ws.append(["Titulo", "Organizacao", "Tipo", "Data_ou_Domingos", "Horario", "Local"])
+
+    for tit, org, dt, hr, loc in unicos:
+        ws.append([tit, org, "unico", dt, hr, loc or ""])
+
+    for tit, org, dom_mes, hr, loc in regras:
+        ws.append([tit, org, "recorrente", dom_mes, hr, loc or ""])
+
+    data_hoje = datetime.now().strftime("%Y-%m-%d")
+    caminho = os.path.join(tempfile.gettempdir(), f"agenda_ala_taruma_{data_hoje}.xlsx")
+    wb.save(caminho)
+    return caminho, len(unicos) + len(regras)
+
+# --- RECORRÊNCIAS E CONSULTA ---
 def obter_ordinal_domingo(data_obj):
     return (data_obj.day - 1) // 7 + 1
 
 def buscar_eventos_combinados(dias=30, filtro_org="Todas"):
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
-    
+
     hoje = datetime.now().date()
     limite = hoje + timedelta(days=dias)
-    
+
     cursor.execute("SELECT id, titulo, organizacao, data, horario, local FROM eventos")
     unicos = cursor.fetchall()
-    
+
     cursor.execute("SELECT id, titulo, organizacao, horario, local, domingos_mes FROM recorrencias")
     regras = cursor.fetchall()
     conn.close()
-    
+
     lista_final = []
-    
+
     for ev_id, tit, org, dt_str, hr, loc in unicos:
         try:
             data_ev = datetime.strptime(dt_str, "%d/%m/%Y").date()
@@ -151,7 +293,7 @@ def buscar_eventos_combinados(dias=30, filtro_org="Todas"):
                     lista_final.append((data_ev, hr, ev_id, tit, org, dt_str, loc, False))
         except ValueError:
             pass
-            
+
     dia_atual = hoje
     while dia_atual <= limite:
         if dia_atual.weekday() == 6:  # Domingo
@@ -162,7 +304,7 @@ def buscar_eventos_combinados(dias=30, filtro_org="Todas"):
                         dt_str = dia_atual.strftime("%d/%m/%Y")
                         lista_final.append((dia_atual, hr, reg_id, f"{tit} ({num_domingo}º Dom)", org, dt_str, loc, True))
         dia_atual += timedelta(days=1)
-        
+
     lista_final.sort(key=lambda x: (x[0], x[1]))
     return lista_final
 
@@ -195,24 +337,25 @@ def desenhar_ilustracao_header(header_rgba, largura, altura_header, tema, estilo
         pontos.append((largura, altura_header))
         draw_h.polygon(pontos, fill=cor_brilho)
 
-    else:  # Geométrico Moderno
+    else:
         draw_h.ellipse([largura - 260, -80, largura + 60, 240], fill=cor_luz)
         draw_h.ellipse([largura - 180, 60, largura + 40, 280], fill=cor_brilho)
 
 # --- GERADOR DE CARD VISUAL PARA WHATSAPP ---
 def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, estilo_arte, caminho_capa=None):
     eventos = buscar_eventos_combinados(dias, filtro_org)
+    orgs_db = carregar_organizacoes()
     tema = TEMAS_CARD[nome_tema]
-    
+
     largura = 920
     altura_header = 260
     altura_footer = 80
     altura_item = 135
     altura = max(550, altura_header + (len(eventos) * altura_item) + altura_footer + 40)
-    
+
     img = Image.new("RGB", (largura, altura), tema["bg"])
     draw = ImageDraw.Draw(img)
-    
+
     def carregar_fonte(tamanho, negrito=False):
         caminhos = [
             f"/system/fonts/Roboto-{'Bold' if negrito else 'Regular'}.ttf",
@@ -247,11 +390,11 @@ def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, e
         desenhar_ilustracao_header(header_img, largura, altura_header, tema, estilo_arte)
 
     img.paste(header_img.convert("RGB"), (0, 0))
-    
+
     sub_org = filtro_org.upper() if filtro_org != "Todas" else "PROGRAMAÇÃO GERAL"
     draw.text((45, 40), f"{nome_ala.upper()} • {sub_org}", fill=(255, 255, 255), font=f_ala)
     draw.text((45, 85), "CALENDÁRIO DE EVENTOS", fill=(255, 255, 255), font=f_titulo)
-    
+
     draw.rounded_rectangle([45, 155, 400, 200], radius=20, fill=(255, 255, 255))
     draw.text((68, 164), f"{titulo_periodo}", fill=tema["header"], font=f_sub)
 
@@ -260,25 +403,25 @@ def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, e
         draw.text((45, y + 40), "Nenhum evento programado para este período.", fill=tema["texto"], font=f_ev_det)
     else:
         for _, horario, _, titulo, org, data, local, _ in eventos:
-            cor_org = ORGANIZACOES.get(org, {"cor_rgb": (30, 58, 138)})["cor_rgb"]
-            sigla_org = ORGANIZACOES.get(org, {"sigla": org.upper()})["sigla"]
-            
+            info_org = orgs_db.get(org, {"cor_rgb": (30, 58, 138), "sigla": org.upper()[:16]})
+            cor_org = info_org["cor_rgb"]
+            sigla_org = info_org["sigla"]
+
             draw.rounded_rectangle([40, y, largura - 40, y + 115], radius=16, fill=tema["card"])
-            
             draw.rounded_rectangle([40, y, 215, y + 115], radius=16, fill=cor_org)
             dia_mes = data[:5]
             draw.text((75, y + 22), dia_mes, fill=(255, 255, 255), font=carregar_fonte(32, True))
             tam_hr = 18 if len(horario) > 6 else 22
             draw.text((55 if len(horario) > 6 else 82, y + 68), horario, fill=(245, 245, 245), font=carregar_fonte(tam_hr, False))
-            
+
             largura_badge = len(sigla_org) * 12 + 30
             draw.rounded_rectangle([235, y + 15, 235 + largura_badge, y + 43], radius=8, fill=cor_org)
             draw.text((248, y + 19), sigla_org, fill=(255, 255, 255), font=f_badge)
-            
+
             draw.text((235, y + 50), titulo[:40], fill=tema["texto"], font=f_ev_titulo)
             if local:
                 draw.text((235, y + 83), f"Local: {local[:45]}", fill=(130, 140, 155), font=f_ev_det)
-            
+
             y += altura_item
 
     draw.text((45, altura - 50), "Agenda Oficial da Ala • Compartilhe nos grupos", fill=(130, 140, 155), font=f_badge)
@@ -288,7 +431,7 @@ def gerar_card_dinamico(dias, titulo_periodo, filtro_org, nome_tema, nome_ala, e
     img.save(caminho_saida, format="PNG")
     return caminho_saida, eventos
 
-# --- INTERFACE MOBILE (FLET 1.0+ COM LINHA DO TEMPO) ---
+# --- INTERFACE MOBILE (FLET 1.0+) ---
 def main(page: ft.Page):
     init_db()
     page.title = "Agenda da Ala Tarumã"
@@ -313,8 +456,8 @@ def main(page: ft.Page):
     page.overlay.append(date_picker)
 
     # FilePicker (Serviço no Flet 1.0+ — NÃO adicionar em page.overlay)
-    txt_capa_status = ft.Text("Usando arte vetorial leve", size=12, color=ft.Colors.GREY_600)
     file_picker = ft.FilePicker()
+    txt_capa_status = ft.Text("Usando arte vetorial leve", size=12, color=ft.Colors.GREY_600)
 
     async def selecionar_foto_capa(e):
         arquivos = await file_picker.pick_files(allow_multiple=False, file_type=ft.FileType.IMAGE)
@@ -330,17 +473,71 @@ def main(page: ft.Page):
         txt_capa_status.color = ft.Colors.GREY_600
         page.update()
 
-    # --- ABA 1: LINHA DO TEMPO INTERATIVA ---
-    lista_eventos_col = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
-    lbl_resumo_timeline = ft.Text("", size=12, color=ft.Colors.BLUE_GREY_600, weight=ft.FontWeight.W_500)
+    # Controles dinâmicos de temas/organizações
     filtro_lista_org = ft.Dropdown(
-        label="Filtrar Organização",
-        options=[ft.dropdown.Option("Todas")] + [ft.dropdown.Option(o) for o in ORGANIZACOES.keys()],
+        label="Filtrar Tema / Organização",
         value="Todas",
         bgcolor=ft.Colors.WHITE,
         border_radius=12,
         on_select=lambda _: atualizar_lista()
     )
+    inp_org = ft.Dropdown(
+        label="Tema / Organização",
+        bgcolor=ft.Colors.WHITE
+    )
+    dd_filtro_card = ft.Dropdown(
+        label="Incluir eventos de:",
+        value="Todas",
+        bgcolor=ft.Colors.WHITE
+    )
+    lista_temas_col = ft.Column(spacing=8)
+
+    def atualizar_dropdowns_orgs():
+        orgs_db = carregar_organizacoes()
+        nomes = list(orgs_db.keys())
+
+        filtro_lista_org.options = [ft.dropdown.Option("Todas")] + [ft.dropdown.Option(n) for n in nomes]
+        if filtro_lista_org.value not in ["Todas"] + nomes:
+            filtro_lista_org.value = "Todas"
+
+        inp_org.options = [ft.dropdown.Option(n) for n in nomes]
+        if nomes and inp_org.value not in nomes:
+            inp_org.value = nomes[0]
+
+        dd_filtro_card.options = [ft.dropdown.Option("Todas")] + [ft.dropdown.Option(n) for n in nomes]
+        if dd_filtro_card.value not in ["Todas"] + nomes:
+            dd_filtro_card.value = "Todas"
+
+        lista_temas_col.controls.clear()
+        for nome, info in orgs_db.items():
+            lista_temas_col.controls.append(
+                ft.Container(
+                    bgcolor=ft.Colors.WHITE,
+                    border_radius=10,
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                    border=ft.Border.only(left=ft.BorderSide(5, info["cor_hex"])),
+                    content=ft.Row([
+                        ft.Text(f"{info['emoji']}  {nome}", expand=True, weight=ft.FontWeight.W_600, size=14),
+                        ft.IconButton(
+                            icon=ft.Icons.DELETE_OUTLINE,
+                            icon_color=ft.Colors.RED_400,
+                            tooltip="Remover tema",
+                            on_click=lambda _, oid=info["id"]: remover_tema(oid)
+                        )
+                    ])
+                )
+            )
+        page.update()
+
+    def remover_tema(org_id):
+        deletar_organizacao_db(org_id)
+        atualizar_dropdowns_orgs()
+        atualizar_lista()
+        mostrar_aviso("Tema removido.")
+
+    # --- ABA 1: LINHA DO TEMPO INTERATIVA ---
+    lista_eventos_col = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
+    lbl_resumo_timeline = ft.Text("", size=12, color=ft.Colors.BLUE_GREY_600, weight=ft.FontWeight.W_500)
 
     def excluir_item(ev_id, eh_rec):
         deletar_evento_db(ev_id, eh_rec)
@@ -361,9 +558,10 @@ def main(page: ft.Page):
 
     def atualizar_lista():
         lista_eventos_col.controls.clear()
+        orgs_db = carregar_organizacoes()
         eventos = buscar_eventos_combinados(60, filtro_lista_org.value)
         lbl_resumo_timeline.value = f"Exibindo {len(eventos)} atividades nos próximos 60 dias"
-        
+
         if not eventos:
             lista_eventos_col.controls.append(
                 ft.Container(
@@ -379,8 +577,9 @@ def main(page: ft.Page):
             return
 
         for idx, (data_ev, hr, ev_id, tit, org, dt, loc, eh_rec) in enumerate(eventos):
-            cor_hex = ORGANIZACOES.get(org, {"cor_hex": "#1E3A8A"})["cor_hex"]
-            sigla_org = ORGANIZACOES.get(org, {"sigla": org.upper()})["sigla"]
+            info_org = orgs_db.get(org, {"cor_hex": "#1E3A8A", "sigla": org.upper()[:16]})
+            cor_hex = info_org["cor_hex"]
+            sigla_org = info_org["sigla"]
             dia_semana = DIAS_SEMANA_PT[data_ev.weekday()]
             dia_mes = dt[:5]
             texto_contagem, cor_contagem = formatar_contagem_dias(data_ev)
@@ -455,12 +654,9 @@ def main(page: ft.Page):
                 ], vertical_alignment=ft.CrossAxisAlignment.CENTER)
             )
 
-            linha_timeline = ft.Row(
-                [coluna_data, coluna_trilho, card_evento],
-                vertical_alignment=ft.CrossAxisAlignment.START,
-                spacing=6
+            lista_eventos_col.controls.append(
+                ft.Row([coluna_data, coluna_trilho, card_evento], vertical_alignment=ft.CrossAxisAlignment.START, spacing=6)
             )
-            lista_eventos_col.controls.append(linha_timeline)
         page.update()
 
     aba_agenda = ft.Container(
@@ -475,12 +671,6 @@ def main(page: ft.Page):
 
     # --- ABA 2: CADASTRAR NOVO / RECORRENTE ---
     inp_titulo = ft.TextField(label="Título do Evento", prefix_icon=ft.Icons.EVENT, bgcolor=ft.Colors.WHITE)
-    inp_org = ft.Dropdown(
-        label="Organização / Categoria",
-        options=[ft.dropdown.Option(o) for o in ORGANIZACOES.keys()],
-        value="Reunião Sacramental / Ala",
-        bgcolor=ft.Colors.WHITE
-    )
     inp_hora = ft.TextField(label="Horário", hint_text="Ex: 19:30 ou 10:40 às 11:40", prefix_icon=ft.Icons.ACCESS_TIME, bgcolor=ft.Colors.WHITE)
     inp_local = ft.TextField(label="Local", hint_text="Ex: Capela / Salão Cultural", prefix_icon=ft.Icons.LOCATION_ON, bgcolor=ft.Colors.WHITE)
 
@@ -517,8 +707,8 @@ def main(page: ft.Page):
     tipo_evento_radio.on_change = alternar_tipo_evento
 
     def salvar_novo(e):
-        if not inp_titulo.value or not inp_hora.value:
-            mostrar_aviso("Preencha o título e o horário!")
+        if not inp_titulo.value or not inp_hora.value or not inp_org.value:
+            mostrar_aviso("Preencha o título, tema e horário!")
             return
 
         if tipo_evento_radio.value == "unico":
@@ -530,11 +720,9 @@ def main(page: ft.Page):
             if chk_dom3.value: selecionados.append("3")
             if chk_dom4.value: selecionados.append("4")
             if chk_dom5.value: selecionados.append("5")
-            
             if not selecionados:
                 mostrar_aviso("Marque pelo menos um domingo do mês!")
                 return
-                
             adicionar_recorrencia_db(inp_titulo.value.strip(), inp_org.value, inp_hora.value.strip(), inp_local.value.strip(), ",".join(selecionados))
 
         inp_titulo.value = ""
@@ -568,14 +756,87 @@ def main(page: ft.Page):
         ], spacing=12, scroll=ft.ScrollMode.AUTO)
     )
 
-    # --- ABA 3: GERAR E COMPARTILHAR CARD ---
-    inp_nome_ala = ft.TextField(label="Nome da Ala / Estaca", value="Ala Tarumã", bgcolor=ft.Colors.WHITE)
-    dd_filtro_card = ft.Dropdown(
-        label="Incluir eventos de:",
-        options=[ft.dropdown.Option("Todas")] + [ft.dropdown.Option(o) for o in ORGANIZACOES.keys()],
-        value="Todas",
+    # --- ABA 3: TEMAS & IMPORTAR/EXPORTAR EXCEL ---
+    inp_tema_nome = ft.TextField(label="Nome do novo Tema / Agenda", hint_text="Ex: Escola Dominical", bgcolor=ft.Colors.WHITE)
+    inp_tema_sigla = ft.TextField(label="Sigla curta (para o card)", hint_text="Ex: ESC. DOM.", bgcolor=ft.Colors.WHITE)
+    inp_tema_emoji = ft.TextField(label="Emoji", value="📌", width=100, bgcolor=ft.Colors.WHITE)
+    dd_tema_cor = ft.Dropdown(
+        label="Cor",
+        options=[ft.dropdown.Option(key=v, text=k) for k, v in PALETA_CORES_DISPONIVEIS.items()],
+        value="#1E3A8A",
+        expand=True,
         bgcolor=ft.Colors.WHITE
     )
+    lbl_import_status = ft.Text("", size=13, color=ft.Colors.BLUE_900, weight=ft.FontWeight.BOLD)
+
+    def criar_novo_tema(e):
+        if not inp_tema_nome.value:
+            mostrar_aviso("Digite o nome do tema!")
+            return
+        adicionar_organizacao_db(inp_tema_nome.value, inp_tema_sigla.value or "", dd_tema_cor.value, inp_tema_emoji.value)
+        inp_tema_nome.value = ""
+        inp_tema_sigla.value = ""
+        atualizar_dropdowns_orgs()
+        mostrar_aviso("Novo tema adicionado! Já está disponível em 'Novo' e no filtro.")
+
+    async def importar_excel_clique(e):
+        arquivos = await file_picker.pick_files(allow_multiple=False, allowed_extensions=["xlsx"])
+        if arquivos:
+            try:
+                qtd, errs = importar_planilha_excel(arquivos[0].path)
+                atualizar_dropdowns_orgs()
+                atualizar_lista()
+                lbl_import_status.value = f"✅ {qtd} eventos importados ({errs} ignorados)."
+                page.update()
+            except Exception as ex:
+                lbl_import_status.value = f"Erro ao ler planilha: {ex}"
+                page.update()
+
+    async def exportar_excel_clique(e):
+        try:
+            caminho, total = exportar_agenda_excel()
+            lbl_import_status.value = f"📤 Planilha gerada com {total} registros!"
+            page.update()
+            await ft.Share().share_files(
+                files=[ft.ShareFile(path=caminho)],
+                text=f"Agenda completa da Ala Tarumã ({total} eventos/regras)."
+            )
+        except Exception as ex:
+            lbl_import_status.value = f"Erro ao exportar: {ex}"
+            page.update()
+
+    async def compartilhar_modelo_excel(e):
+        caminho = gerar_modelo_excel()
+        await ft.Share().share_files(
+            files=[ft.ShareFile(path=caminho)],
+            text="Modelo de planilha Excel para importar na Agenda da Ala Tarumã."
+        )
+
+    aba_temas_excel = ft.Container(
+        padding=16,
+        expand=True,
+        content=ft.Column([
+            ft.Text("Planilha Excel (.xlsx)", size=18, weight=ft.FontWeight.BOLD),
+            ft.Text("Colunas: Titulo | Organizacao | Tipo (unico/recorrente) | Data_ou_Domingos | Horario | Local", size=12, color=ft.Colors.GREY_700),
+            ft.Row([
+                ft.Button("Importar Excel (.xlsx)", icon=ft.Icons.UPLOAD_FILE, bgcolor=ft.Colors.GREEN_700, color=ft.Colors.WHITE, on_click=importar_excel_clique),
+                ft.Button("Exportar Agenda (.xlsx)", icon=ft.Icons.SAVE_ALT, bgcolor=ft.Colors.BLUE_800, color=ft.Colors.WHITE, on_click=exportar_excel_clique),
+                ft.OutlinedButton("Baixar/Enviar Modelo", icon=ft.Icons.DOWNLOAD, on_click=compartilhar_modelo_excel),
+            ], wrap=True),
+            lbl_import_status,
+            ft.Divider(height=20),
+            ft.Text("Gerenciar Temas / Agendas", size=18, weight=ft.FontWeight.BOLD),
+            inp_tema_nome,
+            inp_tema_sigla,
+            ft.Row([inp_tema_emoji, dd_tema_cor]),
+            ft.Button("Adicionar Tema", icon=ft.Icons.ADD, bgcolor=ft.Colors.BLUE_900, color=ft.Colors.WHITE, on_click=criar_novo_tema),
+            ft.Container(height=6),
+            lista_temas_col
+        ], spacing=10, scroll=ft.ScrollMode.AUTO)
+    )
+
+    # --- ABA 4: GERAR E COMPARTILHAR CARD ---
+    inp_nome_ala = ft.TextField(label="Nome da Ala / Estaca", value="Ala Tarumã", bgcolor=ft.Colors.WHITE)
     dd_tema_card = ft.Dropdown(
         label="Paleta de Cores do Card",
         options=[ft.dropdown.Option(t) for t in TEMAS_CARD.keys()],
@@ -610,39 +871,40 @@ def main(page: ft.Page):
     )
 
     async def executar_geracao_card(dias, titulo_p):
+        orgs_db = carregar_organizacoes()
         caminho, evs = gerar_card_dinamico(
             dias, titulo_p, dd_filtro_card.value, dd_tema_card.value,
             inp_nome_ala.value, dd_arte_card.value, caminho_imagem_capa["path"]
         )
-        
+
         texto_wpp = (
             f"⛪ *{inp_nome_ala.value.upper()} — {titulo_p.upper()}* ⛪\n"
             f"_Confira nossa programação e participe conosco:_\n\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
         )
-        
+
         if not evs:
             texto_wpp += "📭 _Nenhum evento programado para este período._\n\n"
         else:
             for data_ev, hr, _, tit, org, dt, loc, _ in evs:
                 dia_sem = DIAS_SEMANA_PT[data_ev.weekday()]
-                icone_org = EMOJIS_ORG.get(org, "📌")
+                icone_org = orgs_db.get(org, {"emoji": "📌"})["emoji"]
                 texto_wpp += f"🗓️ *{dt} ({dia_sem})* • ⏰ *{hr}*\n"
                 texto_wpp += f"{icone_org} _{org}_\n"
                 texto_wpp += f"✨ *{tit}*\n"
                 if loc:
                     texto_wpp += f"📍 Local: {loc}\n"
                 texto_wpp += "\n"
-                
+
         texto_wpp += (
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"🤝 _Compartilhe nos grupos da ala e convide sua família!_"
         )
-        
+
         ultimo_card_gerado["path"] = caminho
         ultimo_card_gerado["texto"] = texto_wpp
         await ft.Clipboard().set(texto_wpp)
-        
+
         img_preview.src = caminho
         img_preview.visible = True
         btn_compartilhar_nativo.visible = True
@@ -659,16 +921,8 @@ def main(page: ft.Page):
             dd_tema_card,
             dd_arte_card,
             ft.Row([
-                ft.OutlinedButton(
-                    "Foto da Galeria (Opcional)",
-                    icon=ft.Icons.IMAGE,
-                    on_click=selecionar_foto_capa
-                ),
-                ft.IconButton(
-                    icon=ft.Icons.CLEAR,
-                    tooltip="Voltar para arte leve",
-                    on_click=limpar_foto_capa
-                ),
+                ft.OutlinedButton("Foto da Galeria (Opcional)", icon=ft.Icons.IMAGE, on_click=selecionar_foto_capa),
+                ft.IconButton(icon=ft.Icons.CLEAR, tooltip="Voltar para arte leve", on_click=limpar_foto_capa),
                 txt_capa_status
             ], wrap=True),
             ft.Text("1. Escolha o período para gerar:", weight=ft.FontWeight.BOLD),
@@ -683,7 +937,7 @@ def main(page: ft.Page):
         ], spacing=12, scroll=ft.ScrollMode.AUTO)
     )
 
-    # Navegação Inferior Nativa
+    # Navegação Inferior Nativa (4 abas)
     area_conteudo = ft.Container(content=aba_agenda, expand=True)
 
     def mudar_aba(indice):
@@ -692,6 +946,8 @@ def main(page: ft.Page):
             area_conteudo.content = aba_agenda
         elif indice == 1:
             area_conteudo.content = aba_novo
+        elif indice == 2:
+            area_conteudo.content = aba_temas_excel
         else:
             area_conteudo.content = aba_card
         page.update()
@@ -701,9 +957,10 @@ def main(page: ft.Page):
         bgcolor=ft.Colors.WHITE,
         on_change=lambda e: mudar_aba(e.control.selected_index),
         destinations=[
-            ft.NavigationBarDestination(icon=ft.Icons.TIMELINE, label="Linha do Tempo"),
+            ft.NavigationBarDestination(icon=ft.Icons.TIMELINE, label="Agenda"),
             ft.NavigationBarDestination(icon=ft.Icons.ADD_CIRCLE_OUTLINE, label="Novo"),
-            ft.NavigationBarDestination(icon=ft.Icons.SHARE, label="Criar Card"),
+            ft.NavigationBarDestination(icon=ft.Icons.TABLE_VIEW, label="Excel/Temas"),
+            ft.NavigationBarDestination(icon=ft.Icons.SHARE, label="Card"),
         ]
     )
     page.navigation_bar = nav_bar
@@ -721,13 +978,14 @@ def main(page: ft.Page):
                 ),
                 ft.Column([
                     ft.Text("Agenda da Ala Tarumã", color=ft.Colors.WHITE, size=20, weight=ft.FontWeight.BOLD),
-                    ft.Text("Linha do tempo & cards para WhatsApp", color="#94A3B8", size=12)
+                    ft.Text("Linha do tempo, Excel & cards", color="#94A3B8", size=12)
                 ], spacing=1)
             ], spacing=12)
         ),
         area_conteudo
     )
 
+    atualizar_dropdowns_orgs()
     atualizar_lista()
 
 ft.run(main)
